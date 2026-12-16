@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -22,6 +22,7 @@ import {
 import { CardSurface } from "./KanbanCardItem";
 import { KanbanColumn } from "./KanbanColumn";
 import { ThemeToggle, type ThemeMode } from "./ThemeToggle";
+import { Search, SlidersHorizontal, X } from "lucide-react";
 
 /** Top-level interactive Kanban board with Day/Night theme and drag-and-drop. */
 export function KanbanBoard() {
@@ -32,6 +33,8 @@ export function KanbanBoard() {
   );
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>("day");
+  const [query, setQuery] = useState("");
+  const [assigneeFilter, setAssigneeFilter] = useState("all");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "night");
@@ -79,6 +82,13 @@ export function KanbanBoard() {
 
   const activeCard = activeCardId ? board.cards[activeCardId] : null;
   const totalCards = Object.keys(board.cards).length;
+  const assignees = useMemo(
+    () => [...new Set(Object.values(board.cards).map((card) => card.assignee))].sort(),
+    [board.cards]
+  );
+  const completedCards = board.columns.find((column) => column.id === "col-done")?.cardIds.length ?? 0;
+  const progress = totalCards ? Math.round((completedCards / totalCards) * 100) : 0;
+  const hasFilters = query.trim() !== "" || assigneeFilter !== "all";
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -143,6 +153,30 @@ export function KanbanBoard() {
       </header>
 
       <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 py-6 sm:px-6">
+        <section aria-label="Board overview" className="mb-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-xs sm:flex sm:items-center sm:justify-between sm:gap-6">
+          <div className="mb-4 min-w-48 sm:mb-0">
+            <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
+              <span>Board progress</span><span>{completedCards} of {totalCards} complete</span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-column)]" role="progressbar" aria-label="Board completion" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-teal-600 transition-all dark:bg-teal-400" style={{ width: `${progress}%` }} />
+            </div>
+          </div>
+          <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:justify-end">
+            <label className="relative flex-1 sm:max-w-xs">
+              <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+              <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search tasks or details…" aria-label="Search tasks" className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-2 pl-9 pr-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent-indigo)] focus:ring-2 focus:ring-indigo-500/15" />
+            </label>
+            <label className="relative flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--text-muted)]">
+              <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+              <span className="sr-only">Filter by assignee</span>
+              <select aria-label="Filter by assignee" value={assigneeFilter} onChange={(event) => setAssigneeFilter(event.target.value)} className="min-w-28 bg-transparent text-sm text-[var(--text-primary)] outline-none">
+                <option value="all">All people</option>{assignees.map((assignee) => <option key={assignee} value={assignee}>{assignee}</option>)}
+              </select>
+            </label>
+            {hasFilters && <button type="button" onClick={() => { setQuery(""); setAssigneeFilter("all"); }} className="inline-flex items-center justify-center gap-1 rounded-xl px-3 py-2 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-column)]"><X aria-hidden="true" className="h-4 w-4" />Clear</button>}
+          </div>
+        </section>
         <DndContext
           id="strata-kanban-dnd"
           sensors={sensors}
@@ -156,7 +190,7 @@ export function KanbanBoard() {
             {board.columns.map((column, index) => {
               const columnCards = column.cardIds
                 .map((id) => board.cards[id])
-                .filter(Boolean);
+                .filter((card) => Boolean(card) && (assigneeFilter === "all" || card.assignee === assigneeFilter) && `${card.title} ${card.details} ${card.assignee}`.toLowerCase().includes(query.trim().toLowerCase()));
 
               return (
                 <KanbanColumn
