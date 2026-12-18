@@ -17,6 +17,7 @@ export interface KanbanBoard {
 }
 
 export type KanbanAction =
+  | { type: "LOAD_BOARD"; board: KanbanBoard }
   | { type: "RENAME_COLUMN"; columnId: string; title: string }
   | {
       type: "ADD_CARD";
@@ -262,6 +263,8 @@ export function kanbanReducer(
   action: KanbanAction
 ): KanbanBoard {
   switch (action.type) {
+    case "LOAD_BOARD":
+      return action.board;
     case "RENAME_COLUMN":
       return renameColumn(state, action.columnId, action.title);
     case "ADD_CARD":

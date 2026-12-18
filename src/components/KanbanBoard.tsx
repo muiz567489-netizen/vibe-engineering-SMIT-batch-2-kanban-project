@@ -23,9 +23,13 @@ import { CardSurface } from "./KanbanCardItem";
 import { KanbanColumn } from "./KanbanColumn";
 import { ThemeToggle, type ThemeMode } from "./ThemeToggle";
 import { Search, SlidersHorizontal, X } from "lucide-react";
+import type { KanbanBoard as BoardData } from "@/lib/kanban";
+import { supabase } from "@/lib/supabase";
+
+interface KanbanBoardProps { userEmail?: string; onSignOut?: () => Promise<unknown>; }
 
 /** Top-level interactive Kanban board with Day/Night theme and drag-and-drop. */
-export function KanbanBoard() {
+export function KanbanBoard({ userEmail = "", onSignOut = async () => {}, }: KanbanBoardProps) {
   const [board, dispatch] = useReducer(
     kanbanReducer,
     undefined,
@@ -35,6 +39,36 @@ export function KanbanBoard() {
   const [theme, setTheme] = useState<ThemeMode>("day");
   const [query, setQuery] = useState("");
   const [assigneeFilter, setAssigneeFilter] = useState("all");
+  const [boardReady, setBoardReady] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("Loading board…");
+
+  useEffect(() => {
+    let alive = true;
+    async function loadBoard() {
+      const client = supabase;
+      if (!client) return;
+      const { data, error } = await client.from("kanban_boards").select("board").maybeSingle();
+      if (!alive) return;
+      if (error) setSaveStatus(`Could not load board: ${error.message}`);
+      else if (data?.board) dispatch({ type: "LOAD_BOARD", board: data.board as BoardData });
+      setBoardReady(true);
+    }
+    void loadBoard();
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!boardReady || !client) return;
+    const timer = window.setTimeout(async () => {
+      setSaveStatus("Saving…");
+      const { data: { user } } = await client.auth.getUser();
+      if (!user) return;
+      const { error } = await client.from("kanban_boards").upsert({ user_id: user.id, board }, { onConflict: "user_id" });
+      setSaveStatus(error ? `Save failed: ${error.message}` : "All changes saved");
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [board, boardReady]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "night");
@@ -143,12 +177,17 @@ export function KanbanBoard() {
             </div>
           </div>
 
+          <div className="flex items-center gap-3">
+          <span className="hidden text-xs text-[var(--text-muted)] sm:inline" role="status">{saveStatus}</span>
+          <span className="hidden text-xs text-[var(--text-secondary)] md:inline">{userEmail}</span>
+          <button type="button" onClick={() => void onSignOut()} className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-column)]">Sign out</button>
           <ThemeToggle
             theme={theme}
             onToggle={() =>
               setTheme((prev) => (prev === "day" ? "night" : "day"))
             }
           />
+          </div>
         </div>
       </header>
 
